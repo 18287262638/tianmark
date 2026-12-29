@@ -24,7 +24,7 @@ ratex-layout = { version = "0.1.16", default-features = false }
 ratex-types = "0.1.16"
 ratex-render = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
 encoding_rs = "0.8"
-windows-sys = {version="0.61", features=["Win32_Networking_WinHttp","Win32_Storage_FileSystem","Win32_System_Registry","Win32_Security","Win32_UI_Shell","Win32_UI_WindowsAndMessaging"] }
+windows-sys = {version="0.101", features=["Win32_Networking_WinHttp","Win32_Storage_FileSystem","Win32_System_Registry","Win32_Security","Win32_UI_Shell","Win32_UI_WindowsAndMessaging"] }
 arboard = "3"
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
