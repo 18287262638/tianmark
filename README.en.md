@@ -8,7 +8,7 @@
 
 ## Run
 
-Download `TianMark-v0.9.0-windows-x64-portable.zip` from [**Releases**](https://github.com/18287262638/tianmark/releases/tag/v0.9.0) on GitHub. Extract the folder and run `TianMark.exe`. The SHA-256 checksum is provided alongside the ZIP.
+Download `TianMark-v0.9.0-windows-x64-portable.zip` from [**Releases**](https://github.com/TianChengDev/tianmark/releases/tag/v0.9.0) on GitHub. Extract the folder and run `TianMark.exe`. The SHA-256 checksum is provided alongside the ZIP.
 
 The muted **Start writing…** hint disappears as soon as IME composition starts. Common color emoji in headings, text, the outline and tables use Segoe UI Emoji on Windows. Some multi-character sequences may render separately.
 

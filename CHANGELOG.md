@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+### Changed
+
+- 中英文 README 中的下载链接已更新为 `TianChengDev/tianmark` 下的发布地址。
+- Updated the download links in both READMEs to point to releases under `TianChengDev/tianmark`.
+
 ## 0.9.0 — 2026-12-29
 
 ### Added

@@ -12,7 +12,7 @@
 
 ## 快速开始
 
-在 GitHub 仓库的 [**Releases**](https://github.com/18287262638/tianmark/releases/tag/v0.9.0) 页面下载 `TianMark-v0.9.0-windows-x64-portable.zip`，解压后运行 `TianMark.exe`。校验文件与 ZIP 一同提供。
+在 GitHub 仓库的 [**Releases**](https://github.com/TianChengDev/tianmark/releases/tag/v0.9.0) 页面下载 `TianMark-v0.9.0-windows-x64-portable.zip`，解压后运行 `TianMark.exe`。校验文件与 ZIP 一同提供。
 
 运行便携版 `TianMark.exe`，按 Ctrl+O 打开文件，也可以直接把文件拖进窗口。打开后按阅读版式显示，点一下文字即可原位编辑。移动鼠标到窗口上沿可显示大纲、打开、查找、Aa 和「…」菜单。鼠标移开后快捷按钮收起，正文位置保持不变。
 
