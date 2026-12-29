@@ -1,0 +1,22 @@
+const {Resvg} = require('@resvg/resvg-js');
+const fs = require('fs');
+const source = fs.readFileSync('assets/tianmark.svg');
+const png = width => Buffer.from(new Resvg(source,{fitTo:{mode:'width',value:width}}).render().asPng());
+const sizes=[16,20,24,32,40,48,64,96,128,256];
+const header=Buffer.alloc(6+sizes.length*16);
+header.writeUInt16LE(1,2);
+header.writeUInt16LE(sizes.length,4);
+let offset=header.length;
+const layers=sizes.map((w,i)=>{
+  const part=png(w),pos=i*16+6;
+  header[pos]=header[pos+1]=w%256;
+  header.writeUInt16LE(1,pos+4);
+  header.writeUInt16LE(32,pos+6);
+  header.writeUInt32LE(part.length,pos+8);
+  header.writeUInt32LE(offset,pos+12);
+  offset+=part.length;
+  return part;
+});
+fs.writeFileSync('assets/tianmark.ico',Buffer.concat([header,...layers]));
+fs.writeFileSync('assets/tianmark.png',png(512));
+fs.writeFileSync('assets/window.png',png(96));

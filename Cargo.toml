@@ -1,0 +1,35 @@
+[package]
+name = "tianmark"
+version = "0.9.0"
+license = "MIT"
+edition = "2021"
+description = "Local-first Markdown reader and WYSIWYG editor for Windows"
+publish = false
+
+[features]
+smoke = []
+
+[dependencies]
+ab_glyph_rasterizer = "0.1"
+ttf-parser = { version = "0.25", default-features = false }
+egui = "0.31.1"
+egui-winit = { version = "0.31.1", default-features = false, features = ["clipboard"] }
+egui-directx11 = "0.8"
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+windows = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct3D", "Win32_Foundation"] }
+memmap2 = "0.9"
+pulldown-cmark = { version = "0.13", default-features = false }
+ratex-parser = { version = "0.1.16", default-features = false }
+ratex-layout = { version = "0.1.16", default-features = false }
+ratex-types = "0.1.16"
+ratex-render = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
+encoding_rs = "0.8"
+windows-sys = {version="0.61", features=["Win32_Networking_WinHttp","Win32_Storage_FileSystem","Win32_System_Registry","Win32_Security","Win32_UI_Shell","Win32_UI_WindowsAndMessaging"] }
+arboard = "3"
+tempfile = "3"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"

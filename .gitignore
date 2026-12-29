@@ -1,0 +1,33 @@
+# Toolchains, builds and diagnostics
+/.tools/
+/target/
+/dist/
+/qa/
+node_modules/
+*.pdb
+*.log
+*.dmp
+*.exe
+*.msi
+
+# Personal references, settings and secrets
+/软件配色.png
+/软件风格参考codex.mp4
+/moye-images/
+/bixiaqing-images/
+/tianmark-images/
+/Drafts/
+preferences.ini
+BiXiaQing.preferences.ini
+TianMark.preferences.ini
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+/.idea/
+/.vscode/
+Thumbs.db
+.DS_Store

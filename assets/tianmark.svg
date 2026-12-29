@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <title>TianMark</title>
+  <rect x="2" y="2" width="92" height="92" rx="23" fill="#096AC9"/>
+  <!-- The stem of the T doubles as a bookmark. -->
+  <path fill="#fff" d="M21 24H66L58 38H56V76L48 70L40 76V38H21Q19 38 19 36V26Q19 24 21 24Z"/>
+  <path fill="#93E4FF" d="M71 24H78L70 38H63Z"/>
+</svg>
