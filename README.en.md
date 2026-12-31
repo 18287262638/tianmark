@@ -8,7 +8,7 @@
 
 ## Run
 
-Download `TianMark-v0.9.0-windows-x64-portable.zip` from [**Releases**](https://github.com/TianChengDev/tianmark/releases/tag/v0.9.0) on GitHub. Extract the folder and run `TianMark.exe`. The SHA-256 checksum is provided alongside the ZIP.
+Download `TianMark-v0.9.1-windows-x64-portable.zip` from [**Releases**](https://github.com/TianChengDev/tianmark/releases/tag/v0.9.1) on GitHub. Extract the folder and run `TianMark.exe`. The SHA-256 checksum is provided alongside the ZIP.
 
 The muted **Start writing…** hint disappears as soon as IME composition starts. Common color emoji in headings, text, the outline and tables use Segoe UI Emoji on Windows. Some multi-character sequences may render separately.
 
@@ -22,7 +22,7 @@ Highlights use `<mark>` in yellow, green, blue or pink. **Comment** uses `%%…%
 
 In **General**, choose a theme, language and which toolbars to keep visible. In **Text & cursor**, adjust the font size and column width or turn off blinking for a steady caret. **About** shows the local version and storage details.
 
-In the formatted editor and table cells, IME preedit stays outside the document. Cancel to keep your original selection or commit and undo in one step. Drag in either direction or use Shift with arrow keys to extend selections. In development builds, hold the pointer near the top or bottom edge while selecting to scroll. Move farther out to speed up, then move back inside or release to stop. Long documents join adjacent sections up to 48 KiB of UTF-8 Markdown per combined section. Work in smaller selections beyond this limit.
+In the formatted editor and table cells, IME preedit stays outside the document. Cancel to keep your original selection or commit and undo in one step. Drag in either direction or use Shift with arrow keys to extend selections. Hold the pointer near the top or bottom edge while selecting to scroll. Move farther out to speed up, then move back inside or release to stop. Long documents join adjacent sections up to 48 KiB of UTF-8 Markdown per combined section. Work in smaller selections beyond this limit.
 
 Use arrow keys at a cell boundary to move to a neighboring cell. Paste rectangular tab-separated data to overwrite cells starting at the current cell and expand the table as needed. Ctrl+Z undoes the paste. Irregular rows or an intersecting merge fall back to single-cell text.
 
@@ -35,7 +35,7 @@ To add the current executable to **Open with**, run the second command below or 
 .\dist\TianMark.exe --register
 ~~~
 
-Files over 48 KiB are laid out in sections around the viewport. Ctrl+Home and Ctrl+End jump to either end. Find searches the underlying Markdown. Selection, including Select All, is limited to the current section. Very long paragraphs, tables or code blocks may break across sections. The input limit is 16 MiB.
+Files over 48 KiB are laid out in sections around the viewport. Ctrl+Home and Ctrl+End jump to either end. Find searches the underlying Markdown. Dragging can join adjacent sections up to a total of 48 KiB. Select All applies to the current section. Very long paragraphs, tables or code blocks may break across sections. The input limit is 16 MiB.
 
 The default renderer uses software rasterization and GDI. Pass `--gpu` to request Direct3D 11. Memory use depends on display resolution, document size and images.
 

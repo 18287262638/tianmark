@@ -1,6 +1,6 @@
 [package]
 name = "tianmark"
-version = "0.9.1-dev"
+version = "0.9.1"
 license = "MIT"
 edition = "2021"
 description = "Local-first Markdown reader and WYSIWYG editor for Windows"
