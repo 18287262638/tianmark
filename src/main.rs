@@ -2028,6 +2028,61 @@ mod workflow_tests {
         assert!(Document::load(&path).unwrap().text == format!("{first}末尾修改"));
     }
     #[test]
+    fn wrapping_preedit_grows_only_the_preview_and_cancel_restores_the_row() {
+        let ctx = Context::default();
+        let mut app = EditorApp::with_settings_paths(&ctx, vec![]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("表格.md");
+        let src = "| 季节 | 城市 |\n| --- | --- |\n| 春 | 北**京**市 |\n| 夏 | 青岛 |";
+        std::fs::write(&path, src).unwrap();
+        app.run(&ctx, Action::Open(path));
+        let at = app.live.visible_offset(src.find('京').unwrap());
+        app.live.target = Some(at..at + 1);
+        let mut render = |events| {
+            let out = ctx.run(
+                RawInput {
+                    events,
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(680., 560.))),
+                    ..Default::default()
+                },
+                |ctx| app.update(ctx),
+            );
+            let cell = |prefix: &str| {
+                out.shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        Shape::Text(t) if t.galley.text().starts_with(prefix) => Some(t),
+                        _ => None,
+                    })
+                    .unwrap()
+            };
+            let edited = cell("北");
+            let next = cell("青岛");
+            assert!(edited.pos.y + edited.galley.size().y <= next.pos.y);
+            (
+                edited.galley.clone(),
+                next.pos.y,
+                out.platform_output.ime.unwrap().cursor_rect,
+            )
+        };
+        let (_, initial, _) = render(vec![]);
+        let text = "jing tian de tian qi zhen hao wo men qu gong yuan";
+        let (g, below, anchor) = render(vec![Event::Ime(ImeEvent::Preedit(text.into()))]);
+        assert_eq!(g.text(), format!("北{text}市"));
+        assert!(g.rows.len() > 1 && below > initial);
+        assert!(anchor.height() > g.rows[0].height());
+        let format = &g.job.sections[g.rows[0].glyphs[1].section_index as usize].format;
+        assert!(!format.underline.is_empty());
+        assert_eq!(format.font_id.family, bold(17.).family);
+        let (restored, y, _) = render(vec![Event::Ime(ImeEvent::Disabled)]);
+        assert_eq!(restored.text(), "北京市");
+        assert_eq!(y, initial);
+        assert_eq!(app.live.selection, at..at + 1);
+        assert_eq!(app.doc.text, src);
+        assert!(!app.doc.dirty());
+    }
+
+    #[test]
     fn table_preedit_arrows_paste_undo_save_and_reopen() {
         let ctx = Context::default();
         let mut app = EditorApp::new(&ctx);

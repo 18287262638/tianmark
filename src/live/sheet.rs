@@ -6,6 +6,7 @@ use std::sync::Arc;
 const PAD: Vec2 = vec2(9., 6.);
 struct Cell {
     bytes: Span,
+    preview: Option<Box<typography::Preview>>,
     rect: Rect,
     text: Arc<Galley>,
     head: bool,
@@ -31,22 +32,38 @@ impl Projection {
         src: &str,
         size: f32,
         query: &str,
+        preview: Option<&typography::Preview>,
     ) -> Arc<Measured> {
         let width = ui.available_width();
         let key = typography::LayoutKey::new(ui, size, width);
-        if query.is_empty() {
+        let cache = query.is_empty() && preview.is_none();
+        if cache {
             if let Some((old, sheets)) = &self.measured {
                 if *old == key {
                     return sheets.clone();
                 }
             }
         }
+        let selection =
+            preview.map(|p| byte(&self.plain, p.range.start)..byte(&self.plain, p.range.end));
         let sheets: Vec<_> = (0..self.tables.len())
-            .filter_map(|i| Sheet::measure(ui, self, src, i, width, size, query))
+            .filter_map(|i| {
+                Sheet::measure(
+                    ui,
+                    self,
+                    src,
+                    i,
+                    size,
+                    query,
+                    preview.zip(selection.as_ref()),
+                )
+            })
             .collect();
         let rows = sheets.iter().flat_map(|s| s.rows.iter().copied()).collect();
         let measured = Arc::new(Measured { sheets, rows });
-        self.measured = query.is_empty().then(|| (key, measured.clone()));
+        if cache {
+            self.measured = Some((key, measured.clone()));
+        }
         measured
     }
 }
@@ -56,13 +73,13 @@ impl Sheet {
         view: &Projection,
         src: &str,
         index: usize,
-        width: f32,
         size: f32,
         query: &str,
+        preview: Option<(&typography::Preview, &Span)>,
     ) -> Option<Self> {
         let raw = view.raw_tables[index].clone();
         let g = Grid::parse(src, raw, 0)?;
-        let cw = width / g.cols as f32;
+        let cw = ui.available_width() / g.cols as f32;
         let mut cells = vec![];
         let mut heights = vec![size * 1.55 + 2. * PAD.y; g.cells.len() - 1];
         let mut starts = vec![view.tables[index].start];
@@ -113,15 +130,24 @@ impl Sheet {
                 if bytes.is_empty() {
                     job.append("", 0., Face::default().style(size));
                 }
+                let local = preview
+                    .filter(|(_, s)| bytes.start <= s.start && s.end <= bytes.end)
+                    .map(|(p, _)| {
+                        let offset = chars(&view.plain, bytes.start);
+                        let mut local = p.clone();
+                        local.range = p.range.start - offset..p.range.end - offset;
+                        local.insert(&mut job, size);
+                        Box::new(local)
+                    });
                 let text = typography::layout(ui, job);
                 let need = text.size().y + 2. * PAD.y;
                 if m.h == 1 {
                     heights[r] = heights[r].max(need)
                 }
-                cells.push((m, bytes, text, need));
+                cells.push((m, bytes, text, need, local));
             }
         }
-        for (m, _, _, need) in &cells {
+        for (m, _, _, need, _) in &cells {
             if m.h > 1 {
                 let have: f32 = heights[m.r..m.r + m.h].iter().sum();
                 heights[m.r + m.h - 1] += (need - have).max(0.);
@@ -135,7 +161,8 @@ impl Sheet {
         let mut first = 0;
         let cells = cells
             .into_iter()
-            .map(|(m, bytes, text, _)| Cell {
+            .map(|(m, bytes, text, _, preview)| Cell {
+                preview,
                 first: if view.links.is_empty() {
                     0
                 } else {
@@ -283,7 +310,6 @@ impl Sheet {
             };
             p.rect_stroke(rect, 1, Stroke::new(1.5_f32, blue()), StrokeKind::Inside);
             let start = chars(live.text(), cell.bytes.start);
-            let mut buf = cell.text.text().to_owned();
             if *jump {
                 let mut state = TextEdit::load_state(ui.ctx(), *id).unwrap_or_default();
                 restore_selection(
@@ -299,6 +325,11 @@ impl Sheet {
             let area = Rect::from_min_max(pos, rect.max - PAD);
             let mut child = ui.new_child(UiBuilder::new().max_rect(area));
             child.shrink_clip_rect(rect);
+            if let Some(p) = &cell.preview {
+                p.show(&mut child, cell.text.clone(), area.size(), size);
+                continue;
+            }
+            let mut buf = cell.text.text().to_owned();
             let mut layout = |ui: &Ui, s: &str, w: f32| {
                 if cell.text.text() == s {
                     return cell.text.clone();
@@ -377,7 +408,7 @@ impl Live {
             return false;
         };
         let width = ui.available_width();
-        let Some(sheet) = Sheet::measure(ui, &self.view, src, i, width, size, "") else {
+        let Some(sheet) = Sheet::measure(ui, &self.view, src, i, size, "", None) else {
             return false;
         };
         let (rect, _) = ui.allocate_exact_size(vec2(width, sheet.height), Sense::hover());
@@ -389,7 +420,7 @@ impl Live {
         ui: &mut Ui,
         src: &mut String,
         sheets: &[Sheet],
-        out: &egui::text_edit::TextEditOutput,
+        origin: impl Fn(usize) -> Option<Pos2>,
         jump: bool,
         options: ViewOptions<'_>,
     ) {
@@ -398,14 +429,11 @@ impl Live {
         let size = options.size;
         for sheet in sheets {
             let index = chars(self.text(), sheet.rows[0].0);
-            let y = out
-                .galley
-                .pos_from_cursor(&out.galley.from_ccursor(CCursor::new(index)))
-                .top();
+            let Some(pos) = origin(index) else { continue };
             let changed = std::mem::take(&mut self.changed);
             sheet.paint(
                 ui,
-                out.galley_pos + vec2(0., y),
+                pos,
                 if options.locked {
                     None
                 } else {

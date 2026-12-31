@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+## 0.9.2 — 2026-12-31
+
+### Fixed
+
+- 修复滚动后中文输入法候选框跑到窗口左上角的问题。正文和表格内的候选框对齐拼音开头，拼音随正文换行，不再遮住后面的文字或露出原选区。
+- Fixed the IME candidate window jumping to the upper-left corner after scrolling. In formatted text and tables, candidates align with the start of the inline preview. The preview wraps with the text and temporarily replaces the selection.
+
 ## 0.9.1 — 2026-12-31
 
 ### Fixed

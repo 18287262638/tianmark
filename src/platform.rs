@@ -188,6 +188,18 @@ impl Gpu {
     }
 }
 
+// egui-winit 0.31 passes the whole widget rect to Windows, even when its
+// origin has scrolled offscreen. Give it a nonempty caret exclusion area
+// in egui points. The backend handles conversion to physical pixels.
+fn position_ime(output: &mut egui::PlatformOutput, screen: egui::Rect) {
+    if let Some(ime) = &mut output.ime {
+        let caret = ime.cursor_rect;
+        let size = caret.size().max(egui::Vec2::splat(1.)).min(screen.size());
+        let pos = caret.min.clamp(screen.min, screen.max - size);
+        ime.rect = egui::Rect::from_min_size(pos, size);
+    }
+}
+
 struct Desktop {
     restore: restore::Restore,
     gpu: Option<Gpu>,
@@ -533,6 +545,7 @@ impl Desktop {
             }
             true
         });
+        position_ime(&mut platform, self.ctx.screen_rect());
         self.io.handle_platform_output(&self.win, platform);
         if self.app.exiting {
             el.exit();
@@ -755,6 +768,72 @@ pub fn start() {
         .unwrap()
         .run_app(&mut Host::default())
         .unwrap()
+}
+
+#[test]
+fn ime_stays_at_the_start_of_inline_preedit_after_scrolling() {
+    use egui::{pos2, vec2, Event, ImeEvent, RawInput, Rect, Shape};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("输入.md");
+    let article = "沿着河边散步，看看风景。\n\n".repeat(80);
+    std::fs::write(&path, &article).unwrap();
+    for (scale, dark) in [(1., false), (1.5, true)] {
+        let ctx = egui::Context::default();
+        let mut app = EditorApp::with_settings_paths(&ctx, vec![]);
+        crate::theme::apply(&ctx, dark, dark);
+        ctx.style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+        app.run(&ctx, crate::Action::Open(path.clone()));
+        let end = app.live.text().trim_end().chars().count();
+        app.live.target = Some(end - 3..end - 1);
+        let screen = Rect::from_min_size(pos2(0., 0.), vec2(960., 600.));
+        let mut frame = |events| {
+            let mut input = RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&input.viewport_id)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            let mut out = ctx.run(input, |ctx| app.update(ctx));
+            position_ime(&mut out.platform_output, screen);
+            out
+        };
+        frame(vec![]); // Scroll to the end before starting composition.
+        frame(vec![]);
+        assert_eq!(ctx.pixels_per_point(), scale);
+        let before = frame(vec![]).platform_output.ime.unwrap();
+        assert!(before.cursor_rect.top() > screen.center().y);
+        assert_eq!(before.rect.min, before.cursor_rect.min);
+        assert!(before.rect.is_positive());
+        let mut anchor = None;
+        for text in ["x", "xuan ze", "xuan ze yi ge"] {
+            let out = frame(vec![Event::Ime(ImeEvent::Preedit(text.into()))]);
+            let preview = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    Shape::Text(t) if t.galley.text().contains(text) => {
+                        assert!(t.galley.text().contains(&format!("看看{text}。")));
+                        let cursor = t.galley.from_ccursor(egui::text::CCursor::new(end - 3));
+                        Some(t.galley.pos_from_cursor(&cursor).translate(t.pos.to_vec2()))
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let area = out.platform_output.ime.unwrap().rect;
+            assert!(area.is_positive() && screen.contains_rect(area));
+            assert!((area.left() - preview.left()).abs() <= 1.);
+            assert!((area.left() - before.rect.left()).abs() <= 1.);
+            assert!(preview.y_range().contains(area.center().y));
+            assert_eq!(*anchor.get_or_insert(area), area);
+        }
+        frame(vec![Event::Ime(ImeEvent::Disabled)]);
+        assert_eq!(app.live.selection, end - 3..end - 1);
+        assert_eq!(app.doc.text, article);
+    }
 }
 
 #[test]
