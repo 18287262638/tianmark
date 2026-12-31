@@ -16,7 +16,7 @@ egui = "0.31.1"
 egui-winit = { version = "0.31.1", default-features = false, features = ["clipboard"] }
 egui-directx11 = "0.8"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
-windows = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct3D", "Win32_Foundation"] }
+windows = { version = "0.101", features = ["Win32_Graphics_Gdi", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct3D", "Win32_Foundation"] }
 memmap2 = "0.9"
 pulldown-cmark = { version = "0.13", default-features = false }
 ratex-parser = { version = "0.1.16", default-features = false }
