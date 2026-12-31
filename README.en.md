@@ -22,7 +22,7 @@ Highlights use `<mark>` in yellow, green, blue or pink. **Comment** uses `%%…%
 
 In **General**, choose a theme, language and which toolbars to keep visible. In **Text & cursor**, adjust the font size and column width or turn off blinking for a steady caret. **About** shows the local version and storage details.
 
-In the formatted editor and table cells, IME preedit stays outside the document. Cancel to keep your original selection or commit and undo in one step. Drag in either direction or use Shift with arrow keys to extend selections. Long documents join adjacent sections up to 48 KiB of UTF-8 Markdown per combined section. Work in smaller selections beyond this limit.
+In the formatted editor and table cells, IME preedit stays outside the document. Cancel to keep your original selection or commit and undo in one step. Drag in either direction or use Shift with arrow keys to extend selections. In development builds, hold the pointer near the top or bottom edge while selecting to scroll. Move farther out to speed up, then move back inside or release to stop. Long documents join adjacent sections up to 48 KiB of UTF-8 Markdown per combined section. Work in smaller selections beyond this limit.
 
 Use arrow keys at a cell boundary to move to a neighboring cell. Paste rectangular tab-separated data to overwrite cells starting at the current cell and expand the table as needed. Ctrl+Z undoes the paste. Irregular rows or an intersecting merge fall back to single-cell text.
 
