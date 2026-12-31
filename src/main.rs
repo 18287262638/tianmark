@@ -17,6 +17,7 @@ use picker::Purpose;
 mod platform;
 mod remote;
 mod rtf;
+mod selection_scroll;
 mod settings;
 mod theme;
 use document::Document;
@@ -1040,7 +1041,7 @@ impl EditorApp {
                 .inner_margin(Margin::same(8))
                 .show(&mut child, |ui| {
                     ui.set_min_size(ui.available_size());
-                    ScrollArea::vertical()
+                    let area = ScrollArea::vertical()
                         .id_salt(("live", self.serial))
                         .animated(!self.sections.enabled())
                         .auto_shrink([false, false])
@@ -1117,6 +1118,18 @@ impl EditorApp {
                                 ui.add_space(38.);
                             });
                         });
+                    let serial = self.sections.serial(self.serial);
+                    let cell = Id::new(("cell", serial));
+                    if ui.ctx().is_being_dragged(cell) {
+                        selection_scroll::follow(ui.ctx(), area, cell, true);
+                    } else {
+                        selection_scroll::follow(
+                            ui.ctx(),
+                            area,
+                            Id::new(("live", serial)),
+                            self.sections.enabled(),
+                        );
+                    }
                 });
         } else if self.mode != Mode::Read {
             let area = Rect::from_min_size(rect.min, vec2(width, rect.height()));
@@ -1156,7 +1169,7 @@ impl EditorApp {
                 .inner_margin(Margin::symmetric(12, 12))
                 .show(&mut child, |ui| {
                     ui.set_min_size(ui.available_size());
-                    ScrollArea::vertical()
+                    let scroll = ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .id_salt(("page", self.serial))
                         .show(ui, |ui| {
@@ -1182,6 +1195,9 @@ impl EditorApp {
                                 ui.add_space(40.);
                             });
                         });
+                    if let Some(id) = self.page.selection_id() {
+                        selection_scroll::follow(ui.ctx(), scroll, id, false);
+                    }
                 });
         }
         if let Some((id, selection)) = saved {
@@ -1620,6 +1636,203 @@ mod workflow_tests {
         assert!(app.picker.is_some());
         assert!(!app.doc.dirty());
     }
+    #[test]
+    fn holding_a_selection_at_either_edge_scrolls_only_while_dragging() {
+        for mode in [Mode::Live, Mode::Edit, Mode::Split] {
+            let ctx = Context::default();
+            let mut app = EditorApp::with_settings_paths(&ctx, vec![]);
+            let original = "春日读书，窗前写字。\n\n".repeat(160);
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("拖选.md");
+            std::fs::write(&path, &original).unwrap();
+            app.run(&ctx, Action::Open(path));
+            app.set_mode(mode);
+            let id = Id::new((
+                if mode == Mode::Live { "live" } else { "editor" },
+                app.serial,
+            ));
+            let range = || {
+                TextEdit::load_state(&ctx, id)
+                    .unwrap()
+                    .cursor
+                    .char_range()
+                    .unwrap()
+            };
+            let top = || ctx.read_response(id).unwrap().rect.top();
+            let at = |y| pos2(270., y);
+            let button = |y, pressed| Event::PointerButton {
+                pos: at(y),
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            frame(&ctx, &mut app, vec![]);
+            frame(&ctx, &mut app, vec![Event::PointerMoved(at(204.))]);
+            frame(&ctx, &mut app, vec![button(204., true)]);
+            let anchor = range().secondary.index;
+            let initial = top();
+            frame(&ctx, &mut app, vec![Event::PointerMoved(at(805.))]);
+            let first = range().primary.index;
+            for _ in 0..24 {
+                frame(&ctx, &mut app, vec![]);
+            }
+            assert!(
+                top() < initial - 70.,
+                "stationary pointer must keep scrolling"
+            );
+            assert!(range().primary.index > first);
+            assert_eq!(range().secondary.index, anchor);
+            frame(&ctx, &mut app, vec![Event::PointerMoved(at(410.))]);
+            frame(&ctx, &mut app, vec![]);
+            let paused = top();
+            for _ in 0..4 {
+                frame(&ctx, &mut app, vec![]);
+            }
+            assert_eq!(top(), paused);
+            frame(&ctx, &mut app, vec![Event::PointerMoved(at(-12.))]);
+            for _ in 0..8 {
+                frame(&ctx, &mut app, vec![]);
+            }
+            assert!(top() > paused + 20.);
+            assert_eq!(range().secondary.index, anchor);
+            frame(&ctx, &mut app, vec![button(-12., false)]);
+            frame(&ctx, &mut app, vec![]);
+            let stopped = top();
+            let selection = range();
+            for _ in 0..6 {
+                frame(&ctx, &mut app, vec![]);
+            }
+            assert_eq!(top(), stopped);
+            assert_eq!(range(), selection);
+            assert_eq!(app.doc.text, original);
+            assert!(!app.dirty_state.1);
+        }
+    }
+
+    #[test]
+    fn edge_drag_joins_large_sections_without_editing_or_losing_the_anchor() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("长文.md");
+        let original = format!("{}。\n\n", "松间明月".repeat(9)).repeat(720);
+        std::fs::write(&path, &original).unwrap();
+        for (mode, backwards) in [(Mode::Live, false), (Mode::Live, true), (Mode::Edit, false)] {
+            let ctx = Context::default();
+            let mut app = EditorApp::with_settings_paths(&ctx, vec![]);
+            apply(&ctx, true, true);
+            ctx.set_pixels_per_point(1.5);
+            app.run(&ctx, Action::Open(path.clone()));
+            app.set_mode(mode);
+            let first_len = app.live.text().chars().count();
+            assert!(app.sections.enabled());
+            let start = pos2(300., if backwards { 610. } else { 180. });
+            let end = pos2(300., if backwards { -50. } else { 850. });
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: PointerButton::Primary,
+                modifiers: Modifiers::NONE,
+            };
+            frame(&ctx, &mut app, vec![]);
+            if backwards {
+                frame(&ctx, &mut app, vec![ctrl(Key::End)]);
+                frame(&ctx, &mut app, vec![]);
+            }
+            frame(&ctx, &mut app, vec![Event::PointerMoved(start)]);
+            frame(&ctx, &mut app, vec![button(start, true)]);
+            let anchor = app.live.selection.start;
+            let tail = app.live.text().chars().count() - anchor;
+            let part = app.sections.serial(app.serial);
+            frame(&ctx, &mut app, vec![Event::PointerMoved(end)]);
+            for _ in 0..145 {
+                frame(&ctx, &mut app, vec![]);
+            }
+            frame(&ctx, &mut app, vec![button(end, false)]);
+            if backwards {
+                assert!(app.sections.serial(app.serial) < part);
+                assert_eq!(
+                    app.live.text().chars().count() - app.live.selection.end,
+                    tail
+                );
+                assert!(app.live.selection.len() > first_len);
+            } else {
+                assert_eq!(app.live.selection.start, anchor);
+                assert!(
+                    app.live.selection.end > first_len,
+                    "{:?} / {first_len}",
+                    app.live.selection
+                );
+            }
+            assert_eq!(original, app.doc.text);
+            assert!(!app.doc.dirty() && app.timer.is_none());
+        }
+    }
+
+    #[test]
+    fn read_only_drag_copies_paragraphs_after_the_anchor_scrolls_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("阅读.md");
+        let original: String = (0..80)
+            .map(|i| format!("晨读第{i:02}段，春来江水绿如蓝。\n\n"))
+            .collect();
+        std::fs::write(&path, &original).unwrap();
+        let ctx = Context::default();
+        let mut app = EditorApp::with_settings_paths(&ctx, vec![]);
+        app.run(&ctx, Action::Open(path));
+        app.set_mode(Mode::Read);
+        let mut render = |events| {
+            ctx.run(
+                RawInput {
+                    events,
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800., 400.))),
+                    ..Default::default()
+                },
+                |ctx| app.update(ctx),
+            )
+        };
+        let start = render(vec![])
+            .shapes
+            .into_iter()
+            .find_map(|s| match s.shape {
+                Shape::Text(t) if t.galley.text().contains("第00段") => {
+                    Some(t.pos + vec2(4., 10.))
+                }
+                _ => None,
+            })
+            .unwrap();
+        let end = pos2(start.x, 450.);
+        let mouse = |pos, pressed| Event::PointerButton {
+            pos,
+            pressed,
+            button: PointerButton::Primary,
+            modifiers: Modifiers::NONE,
+        };
+        render(vec![Event::PointerMoved(start)]);
+        render(vec![mouse(start, true)]);
+        render(vec![Event::PointerMoved(end)]);
+        for _ in 0..23 {
+            render(vec![]);
+        }
+        render(vec![mouse(end, false)]);
+        let copied = render(vec![Event::Copy])
+            .platform_output
+            .commands
+            .into_iter()
+            .find_map(|c| {
+                if let OutputCommand::CopyText(t) = c {
+                    Some(t)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default();
+        assert!(
+            copied.contains("第00段") && copied.contains("第16段"),
+            "{copied}"
+        );
+        assert!(!copied.contains("第79段"));
+        assert_eq!(app.doc.text, original);
+    }
+
     #[test]
     fn paging_does_not_edit_and_space_still_types_after_click() {
         let ctx = Context::default();

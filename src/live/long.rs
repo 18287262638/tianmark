@@ -254,7 +254,7 @@ impl Sections {
     }
 
     fn extend_selection(&mut self, ui: &Ui, live: &mut Live, src: &str, serial: u64, origin: Pos2) {
-        if self.raw || live.target.is_some() || self.scroll_to.is_some() {
+        if live.target.is_some() || self.scroll_to.is_some() {
             return;
         }
         let ctx = ui.ctx();
@@ -262,7 +262,11 @@ impl Sections {
         if !ctx.memory(|m| m.has_focus(old_id)) {
             return;
         }
-        let drag = ctx.is_being_dragged(old_id);
+        let drag =
+            ctx.is_being_dragged(old_id) && ui.input(|i| i.focused && i.pointer.primary_down());
+        if self.raw && !drag {
+            return;
+        }
         let top = origin.y + self.heights.top(self.active);
         let bottom = top + self.parts[self.active].height;
         let direction = ui.input(|i| {

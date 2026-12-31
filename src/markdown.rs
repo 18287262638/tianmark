@@ -194,6 +194,8 @@ struct Block {
 #[derive(Default)]
 pub struct Page {
     blocks: Vec<Block>,
+    // egui clears a multi-label selection if either endpoint is skipped.
+    selection: Option<(Id, std::ops::RangeInclusive<usize>)>,
     pub outline: Vec<(usize, String, usize, usize)>,
 }
 impl Page {
@@ -416,8 +418,11 @@ impl Page {
         page
     }
 
+    pub fn selection_id(&self) -> Option<Id> {
+        self.selection.as_ref().map(|s| s.0)
+    }
     pub fn show(
-        &self,
+        &mut self,
         ui: &mut Ui,
         size: f32,
         scroll: Option<usize>,
@@ -433,6 +438,13 @@ impl Page {
         let width = ui.available_width();
         ui.spacing_mut().item_spacing.y = 0.;
         let mut drawing_table = false;
+        if self.selection.is_some()
+            && (ui.input(|i| i.pointer.any_pressed() && !i.modifiers.shift)
+                || !text_selection::LabelSelectionState::load(ui.ctx()).has_selection())
+        {
+            self.selection = None;
+        }
+        let dragged = ui.ctx().dragged_id();
         for (i, b) in self.blocks.iter().enumerate() {
             if !b.cells.is_empty() && !b.header && drawing_table {
                 continue;
@@ -532,7 +544,9 @@ impl Page {
             let galley = crate::live::typography::layout(ui, job);
             let (r, _) =
                 ui.allocate_exact_size(vec2(width, galley.size().y + pad.y * 2.), Sense::hover());
-            if ui.is_rect_visible(r) {
+            let visible = ui.is_rect_visible(r);
+            let pos = r.min + vec2(indent, 0.) + pad;
+            if visible {
                 let p = ui.painter();
                 if b.quote {
                     p.rect_filled(r, 9, tint());
@@ -540,7 +554,6 @@ impl Page {
                 } else if b.code {
                     p.rect_filled(r, 10, bg());
                 }
-                let pos = r.min + vec2(indent, 0.) + pad;
                 let first_mid = galley
                     .rows
                     .first()
@@ -563,10 +576,37 @@ impl Page {
                         blue(),
                     );
                 }
-                let rect = Rect::from_min_size(pos, galley.size());
+                if let Some((id, span)) = &mut self.selection {
+                    if Some(*id) == dragged && !span.contains(&i) {
+                        *span = i.min(*span.start())..=i.max(*span.end());
+                    }
+                }
                 crate::emoji::paint(ui.painter(), ui.ctx(), &galley, pos);
-                ui.new_child(UiBuilder::new().id_salt(("block", i)).max_rect(rect))
-                    .add(Label::new(galley.clone()).selectable(true));
+            } else if !self
+                .selection
+                .as_ref()
+                .is_some_and(|(_, span)| span.contains(&i))
+            {
+                continue;
+            }
+            let rect = Rect::from_min_size(pos, galley.size());
+            let response = ui.interact(
+                rect,
+                ui.id().with(("block", i)),
+                Sense::click_and_drag() - Sense::FOCUSABLE,
+            );
+            if response.is_pointer_button_down_on() && ui.input(|v| v.pointer.primary_pressed()) {
+                self.selection = Some((response.id, i..=i));
+            }
+            text_selection::LabelSelectionState::label_text_selection(
+                ui,
+                &response,
+                pos,
+                galley.clone(),
+                ink(),
+                Stroke::NONE,
+            );
+            if visible {
                 crate::links::interact(ui, &galley, pos, &links, 0);
             }
         }

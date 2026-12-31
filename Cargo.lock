@@ -1933,7 +1933,7 @@ dependencies = [
 
 [[package]]
 name = "tianmark"
-version = "0.9.0"
+version = "0.9.1-dev"
 dependencies = [
  "ab_glyph_rasterizer",
  "arboard",

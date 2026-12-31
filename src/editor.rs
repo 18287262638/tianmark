@@ -148,7 +148,7 @@ impl Editor {
             let job = source_layout(src, width, size, query, self.current);
             ui.fonts(|fonts| fonts.layout_job(job))
         };
-        ScrollArea::vertical()
+        let area = ScrollArea::vertical()
             .id_salt(("source", serial))
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -181,6 +181,7 @@ impl Editor {
                 }
                 ui.add_space(15.);
             });
+        crate::selection_scroll::follow(ui.ctx(), area, id, false);
         changed
     }
 }
