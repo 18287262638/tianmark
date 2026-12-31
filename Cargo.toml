@@ -13,7 +13,7 @@ smoke = []
 ab_glyph_rasterizer = "0.1"
 ttf-parser = { version = "0.25", default-features = false }
 egui = "0.31.1"
-egui-winit = { version = "0.31.1", default-features = false, features = ["clipboard"] }
+egui-winit = { version = "0.38.1", default-features = false, features = ["clipboard"] }
 egui-directx11 = "0.8"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 windows = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct3D", "Win32_Foundation"] }
