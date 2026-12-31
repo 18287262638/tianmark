@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+## 0.9.1 — 2026-12-31
+
+### Fixed
+
+- 拖选到正文上沿或下沿时自动滚动，移回中间、松手或切换窗口时停止。向上拖选时不再弹出隐藏的工具栏。只读视图跨屏复制保留已滚出视野的段落。
+- Text selections scroll at either edge and stop when the pointer returns to the middle, the button is released or the window loses focus. Upward drags keep the toolbar hidden. Read-only selections retain offscreen paragraphs when copied.
+
 ### Changed
 
 - 中英文 README 中的下载链接已更新为 `TianChengDev/tianmark` 下的发布地址。

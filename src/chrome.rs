@@ -3,7 +3,13 @@ use super::*;
 impl EditorApp {
     pub(super) fn chrome(&mut self, ctx: &Context) {
         let screen = ctx.screen_rect();
-        let near_top = ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| p.y < 49.));
+        // Don't reveal floating controls under an upward text selection.
+        let near_top = ctx.dragged_id().is_none()
+            && ctx.input(|i| {
+                i.pointer
+                    .hover_pos()
+                    .is_some_and(|p| screen.contains(p) && p.y < 49.)
+            });
         let show_actions = near_top || self.more || self.toolbar || self.mode != Mode::Live;
         let right = screen.right() - 14.;
         let start = if self.side {

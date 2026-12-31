@@ -16,6 +16,8 @@ Press **Ctrl + Shift + B** to open the outline. Drag its right edge to adjust th
 
 Click a web link in a paragraph or table to open it in your default browser. Hover to preview the URL. Drag to select text without opening the link.
 
+To select across screens, hold the left mouse button near the top or bottom edge. Move farther out to scroll faster. Move back toward the middle or release to stop.
+
 Remote images stay offline until you click **Load images from** for a trusted host. Permission applies to this document and resets when you open it again.
 
 ## Try it here

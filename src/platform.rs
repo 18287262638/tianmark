@@ -196,6 +196,8 @@ struct Desktop {
     ctx: egui::Context,
     io: egui_winit::State,
     app: EditorApp,
+    left_down: bool,
+    deferred_leave: Option<winit::event::DeviceId>,
     next: Option<Instant>,
     #[cfg(feature = "smoke")]
     opened: Instant,
@@ -267,6 +269,8 @@ impl Desktop {
             ctx,
             io,
             app,
+            left_down: false,
+            deferred_leave: None,
             next: None,
             #[cfg(feature = "smoke")]
             opened,
@@ -621,7 +625,7 @@ impl ApplicationHandler for Host {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         self.0.get_or_insert_with(|| Desktop::new(el));
     }
-    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, mut event: WindowEvent) {
         let Some(d) = self.0.as_mut() else {
             return;
         };
@@ -638,6 +642,41 @@ impl ApplicationHandler for Host {
             }
             WindowEvent::RedrawRequested => d.redraw(el),
             _ => {
+                // Win32 keeps mouse capture until release. Passing CursorLeft
+                // through immediately clears egui-winit's position, so even
+                // the button-up can disappear when the pointer stays outside.
+                match &mut event {
+                    WindowEvent::MouseInput {
+                        state,
+                        button: winit::event::MouseButton::Left,
+                        ..
+                    } => {
+                        d.left_down = state.is_pressed();
+                    }
+                    WindowEvent::CursorLeft { device_id } if d.left_down => {
+                        d.deferred_leave = Some(*device_id);
+                        return;
+                    }
+                    WindowEvent::CursorEntered { .. } => d.deferred_leave = None,
+                    WindowEvent::CursorMoved { position, .. } if d.left_down => {
+                        // Don't select pages of invisible text on a second monitor.
+                        let height = f64::from(d.win.inner_size().height);
+                        position.y = position.y.clamp(0., height + 40. * d.win.scale_factor());
+                    }
+                    WindowEvent::Focused(false) if d.left_down => {
+                        d.left_down = false;
+                        d.ctx.stop_dragging();
+                        d.io.egui_input_mut()
+                            .events
+                            .push(egui::Event::PointerButton {
+                                pos: egui::pos2(-1., -1.),
+                                button: egui::PointerButton::Primary,
+                                pressed: false,
+                                modifiers: egui::Modifiers::NONE,
+                            });
+                    }
+                    _ => {}
+                }
                 let check_size = matches!(
                     event,
                     WindowEvent::Resized(_)
@@ -650,6 +689,12 @@ impl ApplicationHandler for Host {
                 }
                 if d.io.on_window_event(&d.win, &event).repaint || check_size {
                     d.win.request_redraw();
+                }
+                if !d.left_down {
+                    if let Some(device_id) = d.deferred_leave.take() {
+                        let _ =
+                            d.io.on_window_event(&d.win, &WindowEvent::CursorLeft { device_id });
+                    }
                 }
                 if let WindowEvent::KeyboardInput { event: key, .. } = &event {
                     let paste = key.state.is_pressed()
@@ -710,6 +755,67 @@ pub fn start() {
         .unwrap()
         .run_app(&mut Host::default())
         .unwrap()
+}
+
+#[test]
+#[ignore = "requires an interactive Windows desktop"]
+fn window_leave_keeps_the_drag_until_release_or_focus_loss() {
+    use winit::{
+        event::{DeviceId, ElementState, MouseButton},
+        platform::windows::EventLoopBuilderExtWindows,
+    };
+    struct Check;
+    impl ApplicationHandler for Check {
+        fn resumed(&mut self, el: &ActiveEventLoop) {
+            let mut host = Host::default();
+            host.resumed(el);
+            let d = host.0.as_ref().unwrap();
+            let id = d.win.id();
+            let scale = d.win.scale_factor();
+            let ctx = d.ctx.clone();
+            let device_id = DeviceId::dummy();
+            let mut send = |e| host.window_event(el, id, e);
+            let mouse = |state| WindowEvent::MouseInput {
+                device_id,
+                state,
+                button: MouseButton::Left,
+            };
+            for end in [mouse(ElementState::Released), WindowEvent::Focused(false)] {
+                send(WindowEvent::Focused(true));
+                send(WindowEvent::CursorEntered { device_id });
+                send(WindowEvent::CursorMoved {
+                    device_id,
+                    position: winit::dpi::PhysicalPosition::new(500. * scale, 150. * scale),
+                });
+                send(WindowEvent::RedrawRequested);
+                send(mouse(ElementState::Pressed));
+                send(WindowEvent::RedrawRequested);
+                send(WindowEvent::CursorMoved {
+                    device_id,
+                    position: winit::dpi::PhysicalPosition::new(500. * scale, 4000. * scale),
+                });
+                send(WindowEvent::CursorLeft { device_id });
+                send(WindowEvent::RedrawRequested);
+                send(WindowEvent::RedrawRequested);
+                assert!(
+                    ctx.input(|i| i.pointer.primary_down() && i.pointer.interact_pos().is_some())
+                );
+                assert!(ctx.dragged_id().is_some());
+                send(end);
+                send(WindowEvent::RedrawRequested);
+                assert!(!ctx.input(|i| i.pointer.primary_down()));
+                assert!(ctx.dragged_id().is_none());
+            }
+            el.exit();
+        }
+        fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
+    }
+    EventLoop::builder()
+        .with_any_thread(true)
+        .build()
+        .unwrap()
+        .run_app(&mut Check)
+        .unwrap();
 }
 
 #[test]
