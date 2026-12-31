@@ -1107,8 +1107,12 @@ impl Live {
         {
             ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace));
         }
-        let measured =
-            (!self.view.tables.is_empty()).then(|| self.view.measure_tables(ui, src, size, query));
+        let preview = typography::Preview::current(ui.ctx(), id, self.selection.clone());
+        let cell_preview = typography::Preview::current(ui.ctx(), cell_id, self.selection.clone());
+        let measured = (!self.view.tables.is_empty()).then(|| {
+            self.view
+                .measure_tables(ui, src, size, query, cell_preview.as_ref())
+        });
         let sheets = measured.as_ref().map_or(&[][..], |v| v.sheets.as_slice());
         let rows = measured.as_ref().map_or(&[][..], |v| v.rows.as_slice());
         if focused
@@ -1178,41 +1182,56 @@ impl Live {
             .collect();
         let mut plain = self.view.plain.clone();
         let mut layout = |ui: &Ui, s: &str, width: f32| {
-            if !self.raw && !search && pictures.is_empty() && s == self.view.plain {
+            if preview.is_none()
+                && cell_preview.is_none()
+                && !self.raw
+                && !search
+                && pictures.is_empty()
+                && s == self.view.plain
+            {
                 return self.layout_cache.get(ui, size, width, || {
                     self.view.layout(rows, s, width, options, &pictures)
                 });
             }
-            let job = if self.raw {
+            let mut job = if self.raw {
                 crate::editor::source_layout(s, width, size, query, options.find.map_or(0, |x| x.1))
             } else {
                 self.view.layout(rows, s, width, options, &pictures)
             };
+            if let Some(p) = &preview {
+                p.insert(&mut job, size);
+            }
             if self.raw {
                 ui.fonts(|f| f.layout_job(job))
             } else {
                 typography::layout(ui, job)
             }
         };
-        let widget = TextEdit::multiline(&mut plain)
-            .lock_focus(true)
-            .interactive(!options.locked)
-            .id(id)
-            .frame(false)
-            .margin(Margin::ZERO)
-            .layouter(&mut layout)
-            .font(font(size))
-            .desired_width(f32::INFINITY)
-            .desired_rows(1)
-            .min_size(vec2(
-                ui.available_width(),
-                if options.compact {
-                    0.
-                } else {
-                    ui.available_height().clamp(100., 480.)
-                },
-            ));
-        let mut out = typography::edit(ui, widget, size, !options.compact && !options.locked);
+        let min_size = vec2(
+            ui.available_width(),
+            if options.compact {
+                0.
+            } else {
+                ui.available_height().clamp(100., 480.)
+            },
+        );
+        let mut out = if let Some(p) = &preview {
+            let galley = layout(ui, &plain, min_size.x.max(24.));
+            p.show(ui, galley, min_size, size)
+        } else {
+            let widget = TextEdit::multiline(&mut plain)
+                .lock_focus(true)
+                .interactive(!options.locked)
+                .id(id)
+                .frame(false)
+                .margin(Margin::ZERO)
+                .layouter(&mut layout)
+                .font(font(size))
+                .desired_width(f32::INFINITY)
+                .desired_rows(1)
+                .min_size(min_size);
+            typography::edit(ui, widget, size, !options.compact && !options.locked)
+        };
         if let Some(index) = self.reveal.take() {
             self.selection = index..index;
             let pos = out
@@ -1225,9 +1244,9 @@ impl Live {
             .cursor_range
             .or_else(|| out.state.cursor.range(&out.galley));
         let edit = plain != self.view.plain;
-        if let Some(range) =
-            cursor.filter(|_| !cell_jump && (out.response.has_focus() || jump.is_some() || edit))
-        {
+        if let Some(range) = cursor.filter(|_| {
+            preview.is_none() && !cell_jump && (out.response.has_focus() || jump.is_some() || edit)
+        }) {
             self.selection = range.as_sorted_char_range();
             if jump.is_some() || edit {
                 let r = out
@@ -1251,12 +1270,21 @@ impl Live {
             }
         }
         if !edit {
-            crate::links::interact(ui, &out.galley, out.galley_pos, &self.view.links, 0);
+            if preview.is_none() {
+                crate::links::interact(ui, &out.galley, out.galley_pos, &self.view.links, 0);
+            }
+            // Decorations use original character offsets. Move them with
+            // the temporary text and hide any replaced by the composition.
+            let position = |index| {
+                let i = preview.as_ref().map_or(Some(index), |p| p.map(index))?;
+                Some(
+                    out.galley
+                        .pos_from_cursor(&out.galley.from_ccursor(CCursor::new(i)))
+                        .translate(out.galley_pos.to_vec2()),
+                )
+            };
             for &index in &self.view.rules {
-                let pos = out
-                    .galley
-                    .pos_from_cursor(&out.galley.from_ccursor(CCursor::new(index)))
-                    .translate(out.galley_pos.to_vec2());
+                let Some(pos) = position(index) else { continue };
                 ui.painter().hline(
                     pos.left()..=out.response.rect.right(),
                     pos.center().y,
@@ -1266,10 +1294,7 @@ impl Live {
             for ((offset, dims, texture), (_, url)) in pictures.into_iter().zip(&self.view.pictures)
             {
                 let index = chars(&self.view.plain, offset);
-                let pos = out
-                    .galley
-                    .pos_from_cursor(&out.galley.from_ccursor(CCursor::new(index)))
-                    .translate(out.galley_pos.to_vec2());
+                let Some(pos) = position(index) else { continue };
                 let image = Rect::from_min_size(pos.left_center() - vec2(0., dims.y / 2.), dims);
                 if url.contains("://") {
                     images
@@ -1298,11 +1323,7 @@ impl Live {
             for &(offset, at) in &self.view.tasks {
                 index += self.view.plain[last..offset].chars().count();
                 last = offset;
-                let caret = out.galley.from_ccursor(CCursor::new(index));
-                let pos = out
-                    .galley
-                    .pos_from_cursor(&caret)
-                    .translate(out.galley_pos.to_vec2());
+                let Some(pos) = position(index) else { continue };
                 let rect = Rect::from_center_size(
                     pos.left_center() + vec2(size * 0.48, 0.),
                     Vec2::splat(size),
@@ -1323,7 +1344,14 @@ impl Live {
                     }
                 }
             }
-            self.paint_sheets(ui, src, sheets, &out, cell_jump, options);
+            self.paint_sheets(
+                ui,
+                src,
+                sheets,
+                |index| position(index).map(|r| pos2(out.galley_pos.x, r.top())),
+                cell_jump,
+                options,
+            );
             if let Some((at, done)) = toggle.filter(|_| !self.changed) {
                 self.patch(
                     src,

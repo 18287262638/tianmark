@@ -144,43 +144,139 @@ pub(crate) fn caret_rect(
     Rect::from_center_size(center, vec2(0., height))
 }
 
-fn paint_preedit(ui: &Ui, out: &text_edit::TextEditOutput, size: f32) -> bool {
-    let Some(preedit) = ui
-        .ctx()
-        .data(|d| d.get_temp::<Preedit>(key()))
-        .filter(|p| p.owner == out.response.id)
-    else {
-        return false;
-    };
-    let Some(range) = out.cursor_range else {
-        return false;
-    };
-    let cursor = if range.primary.ccursor.index <= range.secondary.ccursor.index {
-        range.primary
-    } else {
-        range.secondary
-    };
-    let at = caret_rect(ui.ctx(), &out.galley, &cursor, size).translate(out.galley_pos.to_vec2());
-    if !ui.is_rect_visible(at.expand(1.)) {
-        return true;
-    }
-    let p = ui.painter();
-    let g = p.layout_no_wrap(preedit.text, font(size), ink());
-    let right = ui.clip_rect().right().min(out.response.rect.right());
-    let x = at
-        .left()
-        .min(right - g.size().x - 3.)
-        .max(ui.clip_rect().left());
-    let rect = Rect::from_min_size(pos2(x, at.center().y - g.size().y / 2.), g.size());
-    p.rect_filled(rect.expand(1.), 2, paper());
-    p.galley(rect.min, g, ink());
-    p.hline(rect.x_range(), rect.bottom(), Stroke::new(1_f32, blue()));
-    ui.output_mut(|o| {
-        if let Some(ime) = &mut o.ime {
-            ime.cursor_rect = Rect::from_min_max(rect.right_top(), rect.right_bottom());
+// A temporary replacement in display characters. Keep the real TextEdit
+// state (including selection direction and wrap affinity) for commit or cancel.
+#[derive(Clone)]
+pub(super) struct Preview {
+    owner: Id,
+    text: String,
+    pub range: super::Span,
+}
+
+impl Preview {
+    pub fn current(ctx: &Context, owner: Id, range: super::Span) -> Option<Self> {
+        let p = ctx
+            .data(|d| d.get_temp::<Preedit>(key()))
+            .filter(|p| p.owner == owner)?;
+        // A commit and the next preedit can arrive together. Let the real
+        // widget consume the edit before laying out the next composition.
+        if ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, Event::Text(_) | Event::Cut | Event::Paste(_)))
+        }) {
+            ctx.request_repaint();
+            return None;
         }
-    });
-    true
+        Some(Self {
+            owner,
+            text: p.text,
+            range,
+        })
+    }
+
+    pub fn map(&self, index: usize) -> Option<usize> {
+        if index < self.range.start {
+            Some(index)
+        } else if index >= self.range.end {
+            Some(index - self.range.len() + self.text.chars().count())
+        } else {
+            None
+        }
+    }
+
+    // Work on the styled job, so surrounding runs, table placeholders and
+    // literal punctuation in the preedit never go through Markdown parsing.
+    pub fn insert(&self, job: &mut LayoutJob, size: f32) {
+        let start = super::byte(&job.text, self.range.start);
+        let end = super::byte(&job.text, self.range.end);
+        let sections = std::mem::take(&mut job.sections);
+        let original = std::mem::take(&mut job.text);
+        let mut style = super::Face::default().style(size);
+        for s in &sections {
+            let r = &s.byte_range;
+            if r.start < start {
+                job.append(
+                    &original[r.start..r.end.min(start)],
+                    s.leading_space,
+                    s.format.clone(),
+                );
+            }
+            if r.contains(&start) || (r.end == start && !original[..start].ends_with('\n')) {
+                let f = &s.format;
+                if f.font_id.size > 1.
+                    && f.font_id.family != crate::math::family(false)
+                    && f.font_id.family != crate::math::family(true)
+                    && f.line_height
+                        .is_none_or(|h| h >= size && h < f.font_id.size * 3.2)
+                {
+                    style = f.clone();
+                }
+            }
+        }
+        style.underline = Stroke::new(1_f32, style.color);
+        job.append(&self.text, 0., style);
+        for s in sections {
+            let r = s.byte_range;
+            if r.end > end {
+                job.append(
+                    &original[r.start.max(end)..r.end],
+                    s.leading_space,
+                    s.format,
+                );
+            }
+        }
+    }
+
+    pub fn show(
+        &self,
+        ui: &mut Ui,
+        galley: Arc<Galley>,
+        min_size: Vec2,
+        size: f32,
+    ) -> text_edit::TextEditOutput {
+        let (_, rect) = ui.allocate_space(min_size.max(galley.size()));
+        let response = ui
+            .interact(rect, self.owner, Sense::click_and_drag())
+            .on_hover_cursor(CursorIcon::Text);
+        ui.painter().galley(rect.min, galley.clone(), ink());
+        crate::emoji::paint(ui.painter(), ui.ctx(), &galley, rect.min);
+        let start = galley.from_ccursor(text::CCursor {
+            index: self.range.start,
+            prefer_next_row: true,
+        });
+        let end = galley.from_ccursor(text::CCursor::new(
+            self.range.start + self.text.chars().count(),
+        ));
+        let mut anchor = caret_rect(ui.ctx(), &galley, &start, size).translate(rect.min.to_vec2());
+        let caret = caret_rect(ui.ctx(), &galley, &end, size).translate(rect.min.to_vec2());
+        if response.has_focus() {
+            // Pin candidates to the first syllable, below all wrapped lines.
+            anchor.max.y = anchor.bottom().max(caret.bottom()) + 3.;
+            ui.output_mut(|o| {
+                o.ime = Some(output::IMEOutput {
+                    rect,
+                    cursor_rect: anchor,
+                });
+            });
+            if !ui.clip_rect().contains_rect(caret) {
+                ui.scroll_to_rect(caret.expand(4.), None);
+            }
+            ui.painter().vline(
+                caret.left(),
+                caret.y_range(),
+                ui.visuals().text_cursor.stroke,
+            );
+        }
+        text_edit::TextEditOutput {
+            response,
+            galley,
+            galley_pos: rect.min,
+            text_clip_rect: rect,
+            state: TextEdit::load_state(ui.ctx(), self.owner).unwrap_or_default(),
+            cursor_range: None,
+        }
+    }
 }
 
 // A weak reference prevents reuse of stale UVs after a DPI or atlas change.
@@ -376,9 +472,6 @@ pub(super) fn edit(
     let out = widget.show(ui);
     ui.visuals_mut().text_cursor = style;
     crate::emoji::paint(ui.painter(), ui.ctx(), &out.galley, out.galley_pos);
-    if out.response.has_focus() && paint_preedit(ui, &out, size) {
-        return out;
-    }
     if show_hint && out.galley.text().is_empty() {
         let caret = caret_rect(ui.ctx(), &out.galley, &out.galley.end(), size);
         ui.painter().text(
@@ -389,20 +482,26 @@ pub(super) fn edit(
             palette([140, 150, 157], [138, 151, 161]),
         );
     }
-    let Some(range) = out.cursor_range.filter(|r| r.is_empty()) else {
+    let Some(range) = out.cursor_range else {
         return out;
     };
     if !out.response.has_focus() || !ui.input(|i| i.focused) {
         return out;
     }
-    let caret =
-        caret_rect(ui.ctx(), &out.galley, &range.primary, size).translate(out.galley_pos.to_vec2());
+    // Before the first preedit event, a replacement starts at the leading
+    // edge of the selection, regardless of which way the user dragged.
+    let start = if range.is_empty() {
+        range.primary
+    } else {
+        range.sorted_cursors()[0]
+    };
+    let caret = caret_rect(ui.ctx(), &out.galley, &start, size).translate(out.galley_pos.to_vec2());
     ui.output_mut(|o| {
         if let Some(ime) = &mut o.ime {
             ime.cursor_rect = caret;
         }
     });
-    if !ui.is_rect_visible(caret.expand(1.)) {
+    if !range.is_empty() || !ui.is_rect_visible(caret.expand(1.)) {
         return out;
     }
     let (time, restart) = ui.input(|i| {
