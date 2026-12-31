@@ -35,7 +35,7 @@ Remote images stay offline until you click **Load images from** for a trusted ho
 
 Click a cell to edit, add or remove rows and columns, merge or split. Use Shift + Enter for a new line inside a cell. Move across cell boundaries with arrow keys or paste a tab-separated range from a spreadsheet.
 
-Select multiple paragraphs and try Ctrl + B. Chinese input is written only when you confirm a candidate.
+Select multiple paragraphs and try Ctrl + B. When you type in Chinese, the candidate window aligns with the start of the pinyin preview. Text moves aside as you type. Confirm a candidate to insert it.
 
 Press **Ctrl + M** for inline math like $E=mc^2$, or **Ctrl + Shift + M** for a math block. Click the equation below to edit it. Press **Enter** or click elsewhere to render it again.
 
